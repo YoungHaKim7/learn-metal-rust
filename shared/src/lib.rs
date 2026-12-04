@@ -49,7 +49,9 @@ pub use metal_cpp_rs::prelude::*;
 // wrappers below use them directly. (`Class`, `Obj`, `Ref`, `Strong`,
 // `autoreleasepool`, `CAMetalLayer`, `CAMetalDrawable`, `CGSize`, ... already
 // come through the glob above.)
-use metal_cpp_rs::objc_abi::{NSUInteger, ObjBOOL, Raw, bool_arg, send, send_bool, send1, send4};
+use metal_cpp_rs::objc_abi::{
+    NSUInteger, ObjBOOL, Raw, bool_arg, send, send_bool, send_stret, send1, send4,
+};
 
 // ---------------------------------------------------------------------------
 // AppKit constants
@@ -330,7 +332,7 @@ impl NSWindow {
     /// # Safety
     /// Calls into the Objective-C runtime.
     pub unsafe fn backingScaleFactor(&self) -> f64 {
-        send::<f64>(self.as_raw(), ns_sel(c"backingScaleFactor)"))
+        send::<f64>(self.as_raw(), ns_sel(c"backingScaleFactor"))
     }
 
     /// `-[NSWindow isVisible]` (BOOL-returning getter, arch-aware).
@@ -338,7 +340,7 @@ impl NSWindow {
     /// # Safety
     /// Calls into the Objective-C runtime.
     pub unsafe fn isVisible(&self) -> bool {
-        send_bool(self.as_raw(), ns_sel(c"isVisible)"))
+        send_bool(self.as_raw(), ns_sel(c"isVisible"))
     }
 
     /// `-[NSWindow isMiniaturized]`
@@ -346,7 +348,7 @@ impl NSWindow {
     /// # Safety
     /// Calls into the Objective-C runtime.
     pub unsafe fn isMiniaturized(&self) -> bool {
-        send_bool(self.as_raw(), ns_sel(c"isMiniaturized)"))
+        send_bool(self.as_raw(), ns_sel(c"isMiniaturized"))
     }
 }
 
@@ -372,12 +374,12 @@ impl NSView {
         send1::<ObjBOOL, ()>(self.as_raw(), ns_sel(c"setWantsLayer:"), bool_arg(flag));
     }
 
-    /// `-[NSView bounds]` (32-byte struct — returned in registers on arm64).
+    /// `-[NSView bounds]` (32-byte struct — `objc_msgSend_stret` on x86_64).
     ///
     /// # Safety
     /// Calls into the Objective-C runtime.
     pub unsafe fn bounds(&self) -> NSRect {
-        send::<NSRect>(self.as_raw(), ns_sel(c"bounds)"))
+        send_stret::<NSRect>(self.as_raw(), ns_sel(c"bounds"))
     }
 }
 
@@ -392,7 +394,7 @@ impl NSEvent {
     /// # Safety
     /// Calls into the Objective-C runtime.
     pub unsafe fn eventType(&self) -> NSUInteger {
-        send::<NSUInteger>(self.as_raw(), ns_sel(c"type)"))
+        send::<NSUInteger>(self.as_raw(), ns_sel(c"type"))
     }
 
     /// `-[NSEvent keyCode]`
@@ -400,7 +402,7 @@ impl NSEvent {
     /// # Safety
     /// Calls into the Objective-C runtime.
     pub unsafe fn keyCode(&self) -> u16 {
-        send::<u16>(self.as_raw(), ns_sel(c"keyCode)"))
+        send::<u16>(self.as_raw(), ns_sel(c"keyCode"))
     }
 }
 

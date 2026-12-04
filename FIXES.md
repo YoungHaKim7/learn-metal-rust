@@ -72,3 +72,31 @@ wrappers (`alloc()` / `new()` / `class()`).
   column-major memory layout, NDC depth in `[0,1]`) was verified
   numerically against Metal's `M * v` convention.
 - Linking/running still requires a Mac (`cargo run -p window`, etc.).
+
+## Round 2 — selector typos that would reproduce the same crash
+
+After the rewrite above, six zero-argument getters in `shared/src/lib.rs`
+still contained a stray `)` inside the selector string literal:
+
+- `backingScaleFactor)` → `backingScaleFactor`
+- `isVisible)` → `isVisible`
+- `isMiniaturized)` → `isMiniaturized`
+- `bounds)` → `bounds`
+- `type)` → `type`
+- `keyCode)` → `keyCode`
+
+Sending an unregistered selector raises `NSInvalidArgumentException`
+("unrecognized selector sent to instance"). Because `backingScaleFactor` /
+`bounds` are called inside `App::new` and `isVisible` / `isMiniaturized` run
+every frame, that exception unwinds through Rust frames, which aborts with
+`fatal runtime error: Rust cannot catch foreign exceptions` — the same
+signature as the original crash.
+
+Also fixed: `NSView::bounds` now uses `send_stret::<NSRect>` — a 32-byte
+struct return must go through `objc_msgSend_stret` on x86_64 (plain
+`objc_msgSend` is only correct on arm64, where `_stret` does not exist).
+The same correct pattern was already used by `999Small_Projects/metal_todo_app/src/gui/appkit.rs`.
+
+Verification: `cargo check --target aarch64-apple-darwin` and
+`--target x86_64-apple-darwin` clean for the whole workspace; `cargo clippy`
+clean.
