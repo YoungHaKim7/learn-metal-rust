@@ -14,7 +14,7 @@
 //! open frame_debugging.gputrace
 //! ```
 
-use metal_cpp_rs::objc_abi::{Ref, Sel};
+#![allow(unsafe_op_in_unsafe_fn)]
 use metal_cpp_rs::prelude::*;
 use shared::{
     App, Frame, MTLClearColor, MTLCompileOptions, MTLLoadAction, MTLPixelFormat, MTLPrimitiveType,
@@ -77,10 +77,9 @@ fn main() {
 
     // --- Set up MTLCaptureManager ---
     // Capture the first 60 frames to a file, then stop.
-    let capture_path = std::ffi::CString::new("frame_debugging.gputrace").unwrap();
     let mut frames_captured: u32 = 0;
-    let capture_started = unsafe { start_capture(device, capture_path.as_ptr()) };
-    if capture_started {
+    let mut capture_stopped = !unsafe { capture_started(device) };
+    if !capture_stopped {
         println!("GPU capture started → will write to ./frame_debugging.gputrace");
     }
 
@@ -90,8 +89,7 @@ fn main() {
         };
         *(ub.contents() as *mut Args) = args;
 
-        let tex: Ref<MTLTexture> =
-            msg_send!(frame.drawable, Sel::get("texture\0").as_ptr().unwrap());
+        let tex = frame.drawable.texture();
         let rp = MTLRenderPassDescriptor::renderPassDescriptor();
         let ca = rp.colorAttachments().objectAtIndexedSubscript(0);
         ca.as_attachment().setTexture(tex);
@@ -109,69 +107,45 @@ fn main() {
         enc.drawPrimitives(MTLPrimitiveType::PrimitiveTypeTriangle, 0, 3);
         enc.endEncoding();
 
-        let _: () = msg_send!(
-            cb,
-            Sel::get("presentDrawable:\0").as_ptr().unwrap(),
-            frame.drawable
-        );
+        cb.presentDrawable(frame.drawable.as_raw());
         cb.commit();
         cb.waitUntilCompleted();
 
         frames_captured += 1;
-        if capture_started && frames_captured >= 60 {
+        if !capture_stopped && frames_captured >= 60 {
             println!("Captured 60 frames. Stopping capture.");
             stop_capture();
+            capture_stopped = true;
             println!("Open the trace in Xcode: open frame_debugging.gputrace");
         }
     });
 }
 
-/// Start a GPU capture for the given device, writing to `path`.
+/// Start a GPU capture for the default device, writing 60 frames to
+/// `frame_debugging.gputrace`.
 ///
-/// Uses `MTLCaptureManager.sharedCaptureManager` +
-/// `MTLCaptureDescriptor` with `MTLCaptureDestination::CaptureDestinationGPUTraceDocument`.
-unsafe fn start_capture(device: Ref<MTLDevice>, path: *const std::ffi::c_char) -> bool {
-    let mgr_sel = Sel::get("sharedCaptureManager\0").as_ptr().unwrap();
-    let mgr: Ref<Obj> = msg_send!(
-        metal_cpp_rs::objc_abi::Obj::get("MTLCaptureManager\0".as_ptr()).unwrap(),
-        mgr_sel
-    );
+/// Uses the typed `MTLCaptureManager` / `MTLCaptureDescriptor` wrappers:
+/// `MTLCaptureDestination::CaptureDestinationGPUTraceDocument` (= 2) makes
+/// the capture land in an `.gputrace` document that Xcode can open.
+unsafe fn capture_started(device: Ref<MTLDevice>) -> bool {
+    let mgr = MTLCaptureManager::sharedCaptureManager();
+    if !mgr.supportsDestination(MTLCaptureDestination::CaptureDestinationGPUTraceDocument) {
+        eprintln!("GPU trace document capture is not supported on this machine");
+        return false;
+    }
 
-    // Create an NSURL from the path string.
-    let path_str = NSString::from_str(std::ffi::CStr::from_ptr(path).to_str().unwrap());
-    let url: Ref<Obj> = msg_send!(
-        metal_cpp_rs::objc_abi::Obj::get("NSURL\0".as_ptr()).unwrap(),
-        Sel::get("fileURLWithPath:\0").as_ptr().unwrap(),
-        path_str
-    );
+    let path = NSString::from_str("frame_debugging.gputrace");
+    let url = NSURL::fileURLWithPath(&path);
 
-    // Create an MTLCaptureDescriptor.
-    let desc_cls = metal_cpp_rs::objc_abi::Obj::get("MTLCaptureDescriptor\0".as_ptr()).unwrap();
-    let desc: Ref<Obj> = msg_send!(desc_cls, Sel::get("alloc\0").as_ptr().unwrap());
-    let desc: Ref<Obj> = msg_send!(desc, Sel::get("init\0").as_ptr().unwrap());
+    let desc = MTLCaptureDescriptor::new();
+    // Capture everything the device submits (the sample's command queue
+    // hangs off this device).
+    desc.setCaptureObject(device.as_raw());
+    desc.setDestination(MTLCaptureDestination::CaptureDestinationGPUTraceDocument);
+    desc.setOutputURL(url.as_ref());
 
-    // Set capture object (the device).
-    let _: () = msg_send!(
-        desc,
-        Sel::get("setCaptureObject:\0").as_ptr().unwrap(),
-        device
-    );
-    // Set destination to GPU trace document (file).
-    // MTLCaptureDestinationGPUTraceDocument = 1
-    let _: () = msg_send!(desc, Sel::get("setDestination:\0").as_ptr().unwrap(), 1u64);
-    // Set output URL.
-    let _: () = msg_send!(desc, Sel::get("setOutputURL:\0").as_ptr().unwrap(), url);
-
-    // Start capture.
-    let mut error = Strong::<MTLError>::nil();
-    let ok: bool = msg_send!(
-        mgr,
-        Sel::get("startCaptureWithDescriptor:error:\0")
-            .as_ptr()
-            .unwrap(),
-        desc,
-        &mut error
-    );
+    let mut error = Strong::<NSError>::nil();
+    let ok = mgr.startCapture(desc.as_ref(), &mut error);
     if !ok {
         eprintln!(
             "Capture start failed: {}",
@@ -181,20 +155,14 @@ unsafe fn start_capture(device: Ref<MTLDevice>, path: *const std::ffi::c_char) -
                 error.localizedDescription().to_string()
             }
         );
-        false
-    } else {
-        true
+        return false;
     }
+    true
 }
 
 /// Stop the active GPU capture.
 unsafe fn stop_capture() {
-    let mgr_sel = Sel::get("sharedCaptureManager\0").as_ptr().unwrap();
-    let mgr: Ref<Obj> = msg_send!(
-        metal_cpp_rs::objc_abi::Obj::get("MTLCaptureManager\0".as_ptr()).unwrap(),
-        mgr_sel
-    );
-    let _: () = msg_send!(mgr, Sel::get("stopCapture\0").as_ptr().unwrap());
+    MTLCaptureManager::sharedCaptureManager().stopCapture();
 }
 
 unsafe fn build_pipeline(
@@ -206,7 +174,7 @@ unsafe fn build_pipeline(
     let library = device.newLibrary(
         NSString::from_str(src).as_ref(),
         MTLCompileOptions::new().as_ref(),
-        &mut Strong::<MTLError>::nil(),
+        &mut Strong::<NSError>::nil(),
     );
     let desc = MTLRenderPipelineDescriptor::new();
     desc.setVertexFunction(
@@ -222,12 +190,12 @@ unsafe fn build_pipeline(
     desc.colorAttachments()
         .objectAtIndexedSubscript(0)
         .setPixelFormat(MTLPixelFormat::PixelFormatBGRA8Unorm);
-    device.newRenderPipelineState(desc.as_ref(), &mut Strong::<MTLError>::nil())
+    device.newRenderPipelineState(desc.as_ref(), &mut Strong::<NSError>::nil())
 }
 
 unsafe fn upload<T: Copy>(device: Ref<MTLDevice>, data: &[T]) -> Strong<MTLBuffer> {
     let buf = device.newBuffer(
-        (std::mem::size_of::<T>() * data.len()) as u64,
+        std::mem::size_of_val(data) as u64,
         MTLResourceOptions::ResourceStorageModeShared,
     );
     std::ptr::copy_nonoverlapping(data.as_ptr(), buf.contents() as *mut T, data.len());

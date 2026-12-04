@@ -199,21 +199,23 @@ fn main() {
         if f.input.key_pressed(gui::key::UP) && !todo.tasks.is_empty() {
             todo.selected = todo.selected.saturating_sub(1);
         }
-        if f.input.key_pressed(gui::key::DOWN) {
-            if !todo.tasks.is_empty() && todo.selected < todo.tasks.len() - 1 {
-                todo.selected += 1;
-            }
+        if f.input.key_pressed(gui::key::DOWN)
+            && !todo.tasks.is_empty()
+            && todo.selected < todo.tasks.len() - 1
+        {
+            todo.selected += 1;
         }
-        if f.input.key_pressed(gui::key::SPACE) {
-            if let Some(t) = todo.tasks.get_mut(todo.selected) {
-                t.1 = !t.1;
-            }
+        if f.input.key_pressed(gui::key::SPACE)
+            && let Some(t) = todo.tasks.get_mut(todo.selected)
+        {
+            t.1 = !t.1;
         }
-        if f.input.key_pressed(gui::key::D) {
-            if !todo.tasks.is_empty() && todo.selected < todo.tasks.len() {
-                todo.tasks.remove(todo.selected);
-                todo.selected = todo.selected.saturating_sub(1);
-            }
+        if f.input.key_pressed(gui::key::D)
+            && !todo.tasks.is_empty()
+            && todo.selected < todo.tasks.len()
+        {
+            todo.tasks.remove(todo.selected);
+            todo.selected = todo.selected.saturating_sub(1);
         }
 
         f.text(

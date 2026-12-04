@@ -6,7 +6,7 @@
 //!
 //! Run with: `cargo run -p instancing`
 
-use metal_cpp_rs::objc_abi::Ref;
+#![allow(unsafe_op_in_unsafe_fn)]
 use metal_cpp_rs::prelude::*;
 use shared::{
     App, Frame, MTLClearColor, MTLCompileOptions, MTLLoadAction, MTLPixelFormat, MTLPrimitiveType,
@@ -80,8 +80,7 @@ fn main() {
     let ib = unsafe { upload(device, &INSTANCES) };
 
     app.run(|frame: &Frame| unsafe {
-        let tex: Ref<MTLTexture> =
-            msg_send!(frame.drawable, Sel::get("texture\0".as_ptr()).unwrap());
+        let tex = frame.drawable.texture();
         let rp = MTLRenderPassDescriptor::renderPassDescriptor();
         let ca = rp.colorAttachments().objectAtIndexedSubscript(0);
         ca.as_attachment().setTexture(tex);
@@ -95,14 +94,11 @@ fn main() {
         enc.setRenderPipelineState(pipeline.as_ref());
         enc.setVertexBuffer(vb.as_ref(), 0, 0);
         enc.setVertexBuffer(ib.as_ref(), 0, 1);
-        // Draw 3 vertices × 4 instances.
-        enc.drawPrimitives(MTLPrimitiveType::PrimitiveTypeTriangle, 0, 3, 4);
+        // Draw 3 vertices × 4 instances — the instanced variant of
+        // `drawPrimitives` takes the instance count as a 4th argument.
+        enc.drawPrimitivesInstanced(MTLPrimitiveType::PrimitiveTypeTriangle, 0, 3, 4);
         enc.endEncoding();
-        let _: () = msg_send!(
-            cb,
-            Sel::get("presentDrawable:\0".as_ptr()).unwrap(),
-            frame.drawable
-        );
+        cb.presentDrawable(frame.drawable.as_raw());
         cb.commit();
     });
 }
@@ -116,7 +112,7 @@ unsafe fn build_pipeline(
     let library = device.newLibrary(
         NSString::from_str(src).as_ref(),
         MTLCompileOptions::new().as_ref(),
-        &mut Strong::<MTLError>::nil(),
+        &mut Strong::<NSError>::nil(),
     );
     let desc = MTLRenderPipelineDescriptor::new();
     desc.setVertexFunction(
@@ -132,12 +128,12 @@ unsafe fn build_pipeline(
     desc.colorAttachments()
         .objectAtIndexedSubscript(0)
         .setPixelFormat(MTLPixelFormat::PixelFormatBGRA8Unorm);
-    device.newRenderPipelineState(desc.as_ref(), &mut Strong::<MTLError>::nil())
+    device.newRenderPipelineState(desc.as_ref(), &mut Strong::<NSError>::nil())
 }
 
 unsafe fn upload<T: Copy>(device: Ref<MTLDevice>, data: &[T]) -> Strong<MTLBuffer> {
     let buf = device.newBuffer(
-        (std::mem::size_of::<T>() * data.len()) as u64,
+        std::mem::size_of_val(data) as u64,
         MTLResourceOptions::ResourceStorageModeShared,
     );
     std::ptr::copy_nonoverlapping(data.as_ptr(), buf.contents() as *mut T, data.len());

@@ -13,13 +13,15 @@
 //!
 //! Run with: `cargo run -p window`
 
-use metal_cpp_rs::objc_abi::Ref;
+#![allow(unsafe_op_in_unsafe_fn)]
 use metal_cpp_rs::prelude::*;
 use shared::{App, Frame, MTLClearColor, MTLLoadAction, MTLRenderPassDescriptor, MTLStoreAction};
 
 fn main() {
     let app = App::new("00 - Window", 800.0, 600.0);
-    println!("Metal device: {}", app.device().name().to_string());
+    println!("Metal device: {}", unsafe {
+        app.device().name().to_string()
+    });
     app.run(render_frame);
 }
 
@@ -29,8 +31,7 @@ fn render_frame(frame: &Frame) {
         // 1. Get the drawable's texture — this is what we render into.
         //    The drawable is a `CAMetalDrawable`; its `texture` method
         //    returns the `MTLTexture` we attach to the render pass.
-        let texture_sel = metal_cpp_rs::objc_abi::Sel::get("texture\0".as_ptr()).unwrap();
-        let texture: Ref<MTLTexture> = msg_send!(frame.drawable, texture_sel);
+        let texture = frame.drawable.texture();
 
         // 2. Create a render pass descriptor. This describes: what textures
         //    we render into, how to clear them, what to do with the result.
@@ -57,8 +58,7 @@ fn render_frame(frame: &Frame) {
 
         // 5. Present the drawable to the screen when the command buffer
         //    finishes executing, then commit.
-        let present_sel = metal_cpp_rs::objc_abi::Sel::get("presentDrawable:\0".as_ptr()).unwrap();
-        let _: () = msg_send!(command_buffer, present_sel, frame.drawable);
+        command_buffer.presentDrawable(frame.drawable.as_raw());
 
         command_buffer.commit();
     }

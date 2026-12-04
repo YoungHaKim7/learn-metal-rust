@@ -6,9 +6,9 @@
 //!
 //! Run with: `cargo run -p compute`
 
-use metal_cpp_rs::objc_abi::Ref;
+#![allow(unsafe_op_in_unsafe_fn)]
 use metal_cpp_rs::prelude::*;
-use shared::{App, MTLCompileOptions, MTLComputePipelineDescriptor, MTLResourceOptions};
+use shared::{App, Frame, MTLCompileOptions, MTLResourceOptions};
 
 const SHADER_SOURCE: &str = r#"
 #include <metal_stdlib>
@@ -28,7 +28,7 @@ fn main() {
 
     // Compile the compute shader.
     let src = NSString::from_str(SHADER_SOURCE);
-    let mut err = Strong::<MTLError>::nil();
+    let mut err = Strong::<NSError>::nil();
     let library =
         unsafe { device.newLibrary(src.as_ref(), MTLCompileOptions::new().as_ref(), &mut err) };
     if library.is_nil() {
@@ -41,7 +41,7 @@ fn main() {
     }
 
     // Build a compute pipeline.
-    let mut err2 = Strong::<MTLError>::nil();
+    let mut err2 = Strong::<NSError>::nil();
     let pipeline = unsafe { device.newComputePipelineState(kernel_fn.as_ref(), &mut err2) };
     if pipeline.is_nil() {
         panic!("compute pipeline creation failed");
@@ -94,8 +94,7 @@ fn main() {
         }
 
         // Just clear the window to black so it stays visible.
-        let tex: Ref<MTLTexture> =
-            msg_send!(frame.drawable, Sel::get("texture\0").as_ptr().unwrap());
+        let tex = frame.drawable.texture();
         let rp = MTLRenderPassDescriptor::renderPassDescriptor();
         let ca = rp.colorAttachments().objectAtIndexedSubscript(0);
         ca.as_attachment().setTexture(tex);
@@ -107,11 +106,7 @@ fn main() {
         let cb = frame.queue.commandBuffer();
         let enc = cb.renderCommandEncoder(rp.as_ref());
         enc.endEncoding();
-        let _: () = msg_send!(
-            cb,
-            Sel::get("presentDrawable:\0").as_ptr().unwrap(),
-            frame.drawable
-        );
+        cb.presentDrawable(frame.drawable.as_raw());
         cb.commit();
     });
 }

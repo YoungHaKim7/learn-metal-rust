@@ -60,8 +60,8 @@ dependencies = [
 
 [[package]]
 name = "metal-cpp-rs"
-version = "0.1.0"
-source = "git+https://github.com/YoungHaKim7/metal-cpp-rs.git?branch=main#2418e948b0800128cac880a551f7b197f5a670b5"
+version = "0.1.1"
+source = "git+https://github.com/YoungHaKim7/metal-cpp-rs.git?rev=8e0cf87#8e0cf874360adf683941b3e12c6f40859263eb32"
 
 [[package]]
 name = "metal_todo_app"

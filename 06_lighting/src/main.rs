@@ -6,7 +6,7 @@
 //!
 //! Run with: `cargo run -p lighting`
 
-use metal_cpp_rs::objc_abi::Ref;
+#![allow(unsafe_op_in_unsafe_fn)]
 use metal_cpp_rs::prelude::*;
 use shared::{
     App, Frame, MTLClearColor, MTLCompileOptions, MTLLoadAction, MTLPixelFormat, MTLPrimitiveType,
@@ -51,188 +51,188 @@ const VERTICES: [Vertex; 36] = [
     // Front face (+Z)
     Vertex {
         position: [-0.5, -0.5, 0.5],
-        normal: [0, 0, 1],
-        color: [1, 0.2, 0.2, 1],
+        normal: [0.0, 0.0, 1.0],
+        color: [1.0, 0.2, 0.2, 1.0],
     },
     Vertex {
         position: [0.5, -0.5, 0.5],
-        normal: [0, 0, 1],
-        color: [1, 0.2, 0.2, 1],
+        normal: [0.0, 0.0, 1.0],
+        color: [1.0, 0.2, 0.2, 1.0],
     },
     Vertex {
         position: [0.5, 0.5, 0.5],
-        normal: [0, 0, 1],
-        color: [1, 0.2, 0.2, 1],
+        normal: [0.0, 0.0, 1.0],
+        color: [1.0, 0.2, 0.2, 1.0],
     },
     Vertex {
         position: [-0.5, -0.5, 0.5],
-        normal: [0, 0, 1],
-        color: [1, 0.2, 0.2, 1],
+        normal: [0.0, 0.0, 1.0],
+        color: [1.0, 0.2, 0.2, 1.0],
     },
     Vertex {
         position: [0.5, 0.5, 0.5],
-        normal: [0, 0, 1],
-        color: [1, 0.2, 0.2, 1],
+        normal: [0.0, 0.0, 1.0],
+        color: [1.0, 0.2, 0.2, 1.0],
     },
     Vertex {
         position: [-0.5, 0.5, 0.5],
-        normal: [0, 0, 1],
-        color: [1, 0.2, 0.2, 1],
+        normal: [0.0, 0.0, 1.0],
+        color: [1.0, 0.2, 0.2, 1.0],
     },
     // Back face (-Z)
     Vertex {
         position: [0.5, -0.5, -0.5],
-        normal: [0, 0, -1],
-        color: [0.2, 1, 0.2, 1],
+        normal: [0.0, 0.0, -1.0],
+        color: [0.2, 1.0, 0.2, 1.0],
     },
     Vertex {
         position: [-0.5, -0.5, -0.5],
-        normal: [0, 0, -1],
-        color: [0.2, 1, 0.2, 1],
+        normal: [0.0, 0.0, -1.0],
+        color: [0.2, 1.0, 0.2, 1.0],
     },
     Vertex {
         position: [-0.5, 0.5, -0.5],
-        normal: [0, 0, -1],
-        color: [0.2, 1, 0.2, 1],
+        normal: [0.0, 0.0, -1.0],
+        color: [0.2, 1.0, 0.2, 1.0],
     },
     Vertex {
         position: [0.5, -0.5, -0.5],
-        normal: [0, 0, -1],
-        color: [0.2, 1, 0.2, 1],
+        normal: [0.0, 0.0, -1.0],
+        color: [0.2, 1.0, 0.2, 1.0],
     },
     Vertex {
         position: [-0.5, 0.5, -0.5],
-        normal: [0, 0, -1],
-        color: [0.2, 1, 0.2, 1],
+        normal: [0.0, 0.0, -1.0],
+        color: [0.2, 1.0, 0.2, 1.0],
     },
     Vertex {
         position: [0.5, 0.5, -0.5],
-        normal: [0, 0, -1],
-        color: [0.2, 1, 0.2, 1],
+        normal: [0.0, 0.0, -1.0],
+        color: [0.2, 1.0, 0.2, 1.0],
     },
     // Top face (+Y)
     Vertex {
         position: [-0.5, 0.5, 0.5],
-        normal: [0, 1, 0],
-        color: [0.2, 0.2, 1, 1],
+        normal: [0.0, 1.0, 0.0],
+        color: [0.2, 0.2, 1.0, 1.0],
     },
     Vertex {
         position: [0.5, 0.5, 0.5],
-        normal: [0, 1, 0],
-        color: [0.2, 0.2, 1, 1],
+        normal: [0.0, 1.0, 0.0],
+        color: [0.2, 0.2, 1.0, 1.0],
     },
     Vertex {
         position: [0.5, 0.5, -0.5],
-        normal: [0, 1, 0],
-        color: [0.2, 0.2, 1, 1],
+        normal: [0.0, 1.0, 0.0],
+        color: [0.2, 0.2, 1.0, 1.0],
     },
     Vertex {
         position: [-0.5, 0.5, 0.5],
-        normal: [0, 1, 0],
-        color: [0.2, 0.2, 1, 1],
+        normal: [0.0, 1.0, 0.0],
+        color: [0.2, 0.2, 1.0, 1.0],
     },
     Vertex {
         position: [0.5, 0.5, -0.5],
-        normal: [0, 1, 0],
-        color: [0.2, 0.2, 1, 1],
+        normal: [0.0, 1.0, 0.0],
+        color: [0.2, 0.2, 1.0, 1.0],
     },
     Vertex {
         position: [-0.5, 0.5, -0.5],
-        normal: [0, 1, 0],
-        color: [0.2, 0.2, 1, 1],
+        normal: [0.0, 1.0, 0.0],
+        color: [0.2, 0.2, 1.0, 1.0],
     },
     // Bottom face (-Y)
     Vertex {
         position: [-0.5, -0.5, -0.5],
-        normal: [0, -1, 0],
-        color: [1, 1, 0.2, 1],
+        normal: [0.0, -1.0, 0.0],
+        color: [1.0, 1.0, 0.2, 1.0],
     },
     Vertex {
         position: [0.5, -0.5, -0.5],
-        normal: [0, -1, 0],
-        color: [1, 1, 0.2, 1],
+        normal: [0.0, -1.0, 0.0],
+        color: [1.0, 1.0, 0.2, 1.0],
     },
     Vertex {
         position: [0.5, -0.5, 0.5],
-        normal: [0, -1, 0],
-        color: [1, 1, 0.2, 1],
+        normal: [0.0, -1.0, 0.0],
+        color: [1.0, 1.0, 0.2, 1.0],
     },
     Vertex {
         position: [-0.5, -0.5, -0.5],
-        normal: [0, -1, 0],
-        color: [1, 1, 0.2, 1],
+        normal: [0.0, -1.0, 0.0],
+        color: [1.0, 1.0, 0.2, 1.0],
     },
     Vertex {
         position: [0.5, -0.5, 0.5],
-        normal: [0, -1, 0],
-        color: [1, 1, 0.2, 1],
+        normal: [0.0, -1.0, 0.0],
+        color: [1.0, 1.0, 0.2, 1.0],
     },
     Vertex {
         position: [-0.5, -0.5, 0.5],
-        normal: [0, -1, 0],
-        color: [1, 1, 0.2, 1],
+        normal: [0.0, -1.0, 0.0],
+        color: [1.0, 1.0, 0.2, 1.0],
     },
     // Right face (+X)
     Vertex {
         position: [0.5, -0.5, 0.5],
-        normal: [1, 0, 0],
-        color: [1, 0.5, 0.2, 1],
+        normal: [1.0, 0.0, 0.0],
+        color: [1.0, 0.5, 0.2, 1.0],
     },
     Vertex {
         position: [0.5, -0.5, -0.5],
-        normal: [1, 0, 0],
-        color: [1, 0.5, 0.2, 1],
+        normal: [1.0, 0.0, 0.0],
+        color: [1.0, 0.5, 0.2, 1.0],
     },
     Vertex {
         position: [0.5, 0.5, -0.5],
-        normal: [1, 0, 0],
-        color: [1, 0.5, 0.2, 1],
+        normal: [1.0, 0.0, 0.0],
+        color: [1.0, 0.5, 0.2, 1.0],
     },
     Vertex {
         position: [0.5, -0.5, 0.5],
-        normal: [1, 0, 0],
-        color: [1, 0.5, 0.2, 1],
+        normal: [1.0, 0.0, 0.0],
+        color: [1.0, 0.5, 0.2, 1.0],
     },
     Vertex {
         position: [0.5, 0.5, -0.5],
-        normal: [1, 0, 0],
-        color: [1, 0.5, 0.2, 1],
+        normal: [1.0, 0.0, 0.0],
+        color: [1.0, 0.5, 0.2, 1.0],
     },
     Vertex {
         position: [0.5, 0.5, 0.5],
-        normal: [1, 0, 0],
-        color: [1, 0.5, 0.2, 1],
+        normal: [1.0, 0.0, 0.0],
+        color: [1.0, 0.5, 0.2, 1.0],
     },
     // Left face (-X)
     Vertex {
         position: [-0.5, -0.5, -0.5],
-        normal: [-1, 0, 0],
-        color: [0.5, 0.2, 1, 1],
+        normal: [-1.0, 0.0, 0.0],
+        color: [0.5, 0.2, 1.0, 1.0],
     },
     Vertex {
         position: [-0.5, -0.5, 0.5],
-        normal: [-1, 0, 0],
-        color: [0.5, 0.2, 1, 1],
+        normal: [-1.0, 0.0, 0.0],
+        color: [0.5, 0.2, 1.0, 1.0],
     },
     Vertex {
         position: [-0.5, 0.5, 0.5],
-        normal: [-1, 0, 0],
-        color: [0.5, 0.2, 1, 1],
+        normal: [-1.0, 0.0, 0.0],
+        color: [0.5, 0.2, 1.0, 1.0],
     },
     Vertex {
         position: [-0.5, -0.5, -0.5],
-        normal: [-1, 0, 0],
-        color: [0.5, 0.2, 1, 1],
+        normal: [-1.0, 0.0, 0.0],
+        color: [0.5, 0.2, 1.0, 1.0],
     },
     Vertex {
         position: [-0.5, 0.5, 0.5],
-        normal: [-1, 0, 0],
-        color: [0.5, 0.2, 1, 1],
+        normal: [-1.0, 0.0, 0.0],
+        color: [0.5, 0.2, 1.0, 1.0],
     },
     Vertex {
         position: [-0.5, 0.5, -0.5],
-        normal: [-1, 0, 0],
-        color: [0.5, 0.2, 1, 1],
+        normal: [-1.0, 0.0, 0.0],
+        color: [0.5, 0.2, 1.0, 1.0],
     },
 ];
 
@@ -260,10 +260,12 @@ fn perspective(fov: f32, aspect: f32, near: f32, far: f32) -> Mat4 {
 fn rotate_y(angle: f32) -> Mat4 {
     let c = angle.cos();
     let s = angle.sin();
+    // Column-major rotation about Y (matching Metal's float4x4): column 0 is
+    // (c, 0, -s, 0) and column 2 is (s, 0, c, 0).
     Mat4([
-        [c, 0.0, s, 0.0],
+        [c, 0.0, -s, 0.0],
         [0.0, 1.0, 0.0, 0.0],
-        [-s, 0.0, c, 0.0],
+        [s, 0.0, c, 0.0],
         [0.0, 0.0, 0.0, 1.0],
     ])
 }
@@ -311,8 +313,7 @@ fn main() {
         let dst = ub.contents() as *mut Uniforms;
         *dst = uniforms;
 
-        let tex: Ref<MTLTexture> =
-            msg_send!(frame.drawable, Sel::get("texture\0").as_ptr().unwrap());
+        let tex = frame.drawable.texture();
         let rp = MTLRenderPassDescriptor::renderPassDescriptor();
         let ca = rp.colorAttachments().objectAtIndexedSubscript(0);
         ca.as_attachment().setTexture(tex);
@@ -331,11 +332,7 @@ fn main() {
         // Draw 12 triangles (36 vertices).
         enc.drawPrimitives(MTLPrimitiveType::PrimitiveTypeTriangle, 0, 36);
         enc.endEncoding();
-        let _: () = msg_send!(
-            cb,
-            Sel::get("presentDrawable:\0").as_ptr().unwrap(),
-            frame.drawable
-        );
+        cb.presentDrawable(frame.drawable.as_raw());
         cb.commit();
     });
 }
@@ -349,7 +346,7 @@ unsafe fn build_pipeline(
     let library = device.newLibrary(
         NSString::from_str(src).as_ref(),
         MTLCompileOptions::new().as_ref(),
-        &mut Strong::<MTLError>::nil(),
+        &mut Strong::<NSError>::nil(),
     );
     let desc = MTLRenderPipelineDescriptor::new();
     desc.setVertexFunction(
@@ -366,12 +363,12 @@ unsafe fn build_pipeline(
         .objectAtIndexedSubscript(0)
         .setPixelFormat(MTLPixelFormat::PixelFormatBGRA8Unorm);
     // Enable depth testing (would need a depth attachment in the render pass).
-    device.newRenderPipelineState(desc.as_ref(), &mut Strong::<MTLError>::nil())
+    device.newRenderPipelineState(desc.as_ref(), &mut Strong::<NSError>::nil())
 }
 
 unsafe fn upload<T: Copy>(device: Ref<MTLDevice>, data: &[T]) -> Strong<MTLBuffer> {
     let buf = device.newBuffer(
-        (std::mem::size_of::<T>() * data.len()) as u64,
+        std::mem::size_of_val(data) as u64,
         MTLResourceOptions::ResourceStorageModeShared,
     );
     std::ptr::copy_nonoverlapping(data.as_ptr(), buf.contents() as *mut T, data.len());

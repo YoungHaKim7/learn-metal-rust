@@ -31,33 +31,32 @@
 //! ## Platform
 //!
 //! macOS only — depends on AppKit, QuartzCore, Metal, and the Objective-C
-//! runtime. `cargo check` works on any host; running requires a Mac.
+//! runtime. `cargo check --target aarch64-apple-darwin` works on any host;
+//! running requires a Mac.
 
 #![allow(unsafe_op_in_unsafe_fn)]
 #![allow(non_snake_case, non_camel_case_types, non_upper_case_globals)]
 #![allow(clippy::missing_safety_doc, clippy::new_without_default)]
 
-use metal_cpp_rs::objc_abi::{NSUInteger, Obj, Raw, Ref, Sel, Strong, autoreleasepool};
-use metal_cpp_rs::prelude::*;
-use metal_cpp_rs::quartz_core::{CAMetalLayer, CGSize};
+use std::ffi::CStr;
 use std::time::Instant;
 
+// Re-export the whole metal-cpp-rs prelude so samples can pull commonly used
+// types (`MTLClearColor`, `MTLRenderPassDescriptor`, `NSString`, ...) from
+// `shared` without naming every module of the dependency.
+pub use metal_cpp_rs::prelude::*;
+// The raw msg-send helpers are not part of the crate's prelude; the AppKit
+// wrappers below use them directly. (`Class`, `Obj`, `Ref`, `Strong`,
+// `autoreleasepool`, `CAMetalLayer`, `CAMetalDrawable`, `CGSize`, ... already
+// come through the glob above.)
+use metal_cpp_rs::objc_abi::{NSUInteger, ObjBOOL, Raw, bool_arg, send, send_bool, send1, send4};
+
 // ---------------------------------------------------------------------------
-// AppKit constants and selectors (the metal-cpp-rs crate wraps Metal and
-// Foundation but not AppKit, so we declare the few selectors we need by hand).
+// AppKit constants
 // ---------------------------------------------------------------------------
 
 /// NSApplicationActivationPolicyRegular
 const ACTIVATION_POLICY_REGULAR: i64 = 0;
-
-/// NSEvent mask constants (subset).
-const EVENT_KEY_DOWN: u64 = 10;
-const EVENT_KEY_UP: u64 = 11;
-const EVENT_FLAGS_CHANGED: u64 = 12;
-const EVENT_LEFT_MOUSE_DOWN: u64 = 1;
-const EVENT_LEFT_MOUSE_UP: u64 = 2;
-const EVENT_MOUSE_MOVED: u64 = 5;
-const EVENT_LEFT_MOUSE_DRAGGED: u64 = 6;
 
 /// NSWindowStyleMask bits.
 const WINDOW_STYLE_TITLED: u64 = 1;
@@ -76,162 +75,40 @@ const WINDOW_BACKING_BUFFERED: u64 = 2;
 pub const KEY_ESC: u16 = 53;
 
 // ---------------------------------------------------------------------------
-// AppKit wrappers (minimal — just what we need).
+// Force-link the frameworks this crate talks to. Referencing a class symbol
+// is the only stable anchor; it makes the linker emit `LC_LOAD_DYLIB` for
+// AppKit (QuartzCore and Metal are anchored the same way inside
+// `metal-cpp-rs` itself).
 // ---------------------------------------------------------------------------
 
-/// Look up an Objective-C class by name. Returns a `&'static Class` handle.
-fn cls(name: &str) -> &'static Obj {
-    unsafe {
-        let cstr = std::ffi::CString::new(name).unwrap();
-        Obj::get(cstr.as_ptr()).expect(&format!("class {name} not found"))
-    }
+#[cfg_attr(target_vendor = "apple", link(name = "AppKit", kind = "framework"))]
+unsafe extern "C" {
+    #[link_name = "OBJC_CLASS_$_NSApplication"]
+    static _NS_APPLICATION_CLASS: u8;
 }
 
-/// `NSApplication` — the macOS application object.
-struct NSApplication;
-
-impl NSApplication {
-    /// `+[NSApplication sharedApplication]`
-    fn shared() -> Strong<Obj> {
-        unsafe {
-            let sel = Sel::get("sharedApplication\0".as_ptr()).unwrap();
-            msg_send!(cls("NSApplication"), sel)
-        }
-    }
-
-    /// `-[NSApplication setActivationPolicy:]`
-    fn set_activation_policy(&self, policy: i64) {
-        unsafe {
-            let sel = Sel::get("setActivationPolicy:\0".as_ptr()).unwrap();
-            let _: () = msg_send!(cls("NSApplication"), sel, policy);
-        }
-    }
-
-    /// `-[NSApplication activateIgnoringOtherApps:]`
-    fn activate_ignoring_other_apps(&self, flag: bool) {
-        unsafe {
-            let sel = Sel::get("activateIgnoringOtherApps:\0".as_ptr()).unwrap();
-            let _: () = msg_send!(cls("NSApplication"), sel, flag);
-        }
-    }
-}
-
-// Simpler: keep NSApplication as a Strong<Obj> in App and call msg_send! directly.
-// (The struct above is illustrative; the real calls happen inline in App::new.)
-
-/// `NSWindow` — a macOS window.
-fn ns_window_alloc() -> Strong<Obj> {
-    unsafe {
-        let sel = Sel::get("alloc\0".as_ptr()).unwrap();
-        msg_send!(cls("NSWindow"), sel)
-    }
-}
-
-/// `-[NSWindow initWithContentRect:styleMask:backing:defer:]`
-unsafe fn ns_window_init(
-    win: Ref<Obj>,
-    rect: NSRect,
-    style: u64,
-    backing: u64,
-    defer: bool,
-) -> Strong<Obj> {
-    let sel = Sel::get("initWithContentRect:styleMask:backing:defer:\0".as_ptr()).unwrap();
-    msg_send!(win, sel, rect, style, backing, defer)
-}
-
-/// `-[NSWindow setTitle:]`
-unsafe fn ns_window_set_title(win: Ref<Obj>, title: Ref<Obj>) {
-    let sel = Sel::get("setTitle:\0".as_ptr()).unwrap();
-    let _: () = msg_send!(win, sel, title);
-}
-
-/// `-[NSWindow contentView]`
-unsafe fn ns_window_content_view(win: Ref<Obj>) -> Strong<Obj> {
-    let sel = Sel::get("contentView\0".as_ptr()).unwrap();
-    msg_send!(win, sel)
-}
-
-/// `-[NSWindow makeKeyAndOrderFront:]`
-unsafe fn ns_window_make_key_and_order_front(win: Ref<Obj>) {
-    let sel = Sel::get("makeKeyAndOrderFront:\0".as_ptr()).unwrap();
-    let _: () = msg_send!(win, sel, std::ptr::null::<Obj>());
-}
-
-/// `-[NSWindow backingScaleFactor]`
-unsafe fn ns_window_backing_scale_factor(win: Ref<Obj>) -> f64 {
-    let sel = Sel::get("backingScaleFactor\0".as_ptr()).unwrap();
-    msg_send!(win, sel)
-}
-
-/// `-[NSView setWantsLayer:]`
-unsafe fn ns_view_set_wants_layer(view: Ref<Obj>, wants: bool) {
-    let sel = Sel::get("setWantsLayer:\0".as_ptr()).unwrap();
-    let _: () = msg_send!(view, sel, wants);
-}
-
-/// `-[NSView setLayer:]`
-unsafe fn ns_view_set_layer(view: Ref<Obj>, layer: Raw) {
-    let sel = Sel::get("setLayer:\0".as_ptr()).unwrap();
-    let _: () = msg_send!(view, sel, layer);
-}
-
-/// `-[NSView bounds]`
-unsafe fn ns_view_bounds(view: Ref<Obj>) -> NSRect {
-    let sel = Sel::get("bounds\0".as_ptr()).unwrap();
-    msg_send!(view, sel)
-}
-
-/// `-[NSApplication nextEventMatchingMask:untilDate:inMode:dequeue:]`
-unsafe fn ns_app_next_event(
-    app: Ref<Obj>,
-    mask: u64,
-    until: Raw,
-    mode: Raw,
-    dequeue: bool,
-) -> Strong<Obj> {
-    let sel = Sel::get("nextEventMatchingMask:untilDate:inMode:dequeue:\0".as_ptr()).unwrap();
-    msg_send!(app, sel, mask, until, mode, dequeue)
-}
-
-/// `-[NSApplication sendEvent:]`
-unsafe fn ns_app_send_event(app: Ref<Obj>, event: Ref<Obj>) {
-    let sel = Sel::get("sendEvent:\0".as_ptr()).unwrap();
-    let _: () = msg_send!(app, sel, event);
-}
-
-/// `-[NSApplication terminate:]`
-unsafe fn ns_app_terminate(app: Ref<Obj>) {
-    let sel = Sel::get("terminate:\0".as_ptr()).unwrap();
-    let _: () = msg_send!(app, sel, std::ptr::null::<Obj>());
-}
-
-/// `-[NSEvent type]`
-unsafe fn ns_event_type(ev: Ref<Obj>) -> u64 {
-    let sel = Sel::get("type\0".as_ptr()).unwrap();
-    msg_send!(ev, sel)
-}
-
-/// `-[NSEvent keyCode]`
-unsafe fn ns_event_key_code(ev: Ref<Obj>) -> u16 {
-    let sel = Sel::get("keyCode\0".as_ptr()).unwrap();
-    msg_send!(ev, sel)
-}
-
-/// `+[NSDate distantPast]`
-unsafe fn ns_date_distant_past() -> Strong<Obj> {
-    let sel = Sel::get("distantPast\0".as_ptr()).unwrap();
-    msg_send!(cls("NSDate"), sel)
-}
-
-/// `+[NSDate dateWithTimeIntervalSinceNow:]`
-unsafe fn ns_date_with_interval(secs: f64) -> Strong<Obj> {
-    let sel = Sel::get("dateWithTimeIntervalSinceNow:\0".as_ptr()).unwrap();
-    msg_send!(cls("NSDate"), sel, secs)
+/// Keeps the `OBJC_CLASS_$_NSApplication` reference alive. Returns the
+/// (opaque) address of the class symbol.
+#[doc(hidden)]
+pub fn appkit_force_link() -> usize {
+    std::ptr::addr_of!(_NS_APPLICATION_CLASS) as usize
 }
 
 // ---------------------------------------------------------------------------
-// Types
+// AppKit wrappers (minimal — just what `App` needs).
+//
+// `metal-cpp-rs` wraps Metal and Foundation but not AppKit, so the classes
+// below are declared by hand against the crate's raw ABI, exactly like the
+// crate's own examples do. Each wrapper struct is a `#[repr(transparent)]`
+// newtype over an `id` implementing `Obj`.
 // ---------------------------------------------------------------------------
+
+/// Registers an Objective-C selector from a NUL-terminated string literal
+/// (the crate's `sel!` macro is `pub(crate)`, so the pattern is replicated
+/// here against the public ABI; selectors are interned by the runtime).
+fn ns_sel(name: &'static CStr) -> Sel {
+    unsafe { Sel::from_cstr(name) }
+}
 
 /// A rectangle (matches NSRect / CGRect layout).
 #[repr(C)]
@@ -249,11 +126,329 @@ pub struct NSPoint {
     pub y: f64,
 }
 
-impl NSPoint {
-    pub fn new(x: f64, y: f64) -> Self {
-        NSPoint { x, y }
+/// Declares a typed wrapper over an Objective-C class — a hand-rolled copy
+/// of the crate's `objc_class!` macro (which is `pub(crate)`).
+macro_rules! appkit_class {
+    ($(#[$m:meta])* $name:ident : $cls:literal;) => {
+        $(#[$m])*
+        #[repr(transparent)]
+        #[derive(Clone, Copy)]
+        pub struct $name(Raw);
+
+        impl Obj for $name {
+            fn from_raw(ptr: Raw) -> Self {
+                $name(ptr)
+            }
+            fn as_raw(&self) -> Raw {
+                self.0
+            }
+            unsafe fn class_ptr() -> Class {
+                Class::from_cstr(CStr::from_bytes_with_nul(concat!($cls, "\0").as_bytes()).unwrap())
+            }
+        }
+
+        impl $name {
+            /// `+[Cls alloc]` — owning (+1), uninitialized object.
+            #[allow(dead_code)]
+            pub unsafe fn alloc() -> Strong<Self> {
+                Strong::from_transfer(metal_cpp_rs::objc_abi::alloc_raw(Self::class_ptr()))
+            }
+            /// The Objective-C `Class` object.
+            #[allow(dead_code)]
+            pub fn class() -> Class {
+                unsafe { Self::class_ptr() }
+            }
+        }
+
+        impl std::fmt::Debug for $name {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                write!(f, "{}({:p})", stringify!($name), self.0)
+            }
+        }
+    };
+}
+
+appkit_class!(
+    /// `NSApplication` — the shared app object and its event loop plumbing.
+    NSApplication : "NSApplication";
+);
+
+impl NSApplication {
+    /// `+[NSApplication sharedApplication]` (autoreleased +0 → retained).
+    ///
+    /// # Safety
+    /// Calls into the Objective-C runtime.
+    pub unsafe fn sharedApplication() -> Strong<NSApplication> {
+        Strong::from_retain(send::<Raw>(
+            NSApplication::class_ptr().ptr(),
+            ns_sel(c"sharedApplication"),
+        ))
+    }
+
+    /// `-[NSApplication setActivationPolicy:]`
+    ///
+    /// # Safety
+    /// Calls into the Objective-C runtime.
+    pub unsafe fn setActivationPolicy(&self, policy: i64) {
+        send1::<i64, ()>(self.as_raw(), ns_sel(c"setActivationPolicy:"), policy);
+    }
+
+    /// `-[NSApplication finishLaunching]` — completes AppKit start-up.
+    /// `App::run` pumps the event loop by hand instead of calling
+    /// `-[NSApplication run]`, so this must be sent explicitly before any
+    /// activation request, or windows never become key.
+    ///
+    /// # Safety
+    /// Calls into the Objective-C runtime.
+    pub unsafe fn finishLaunching(&self) {
+        send::<()>(self.as_raw(), ns_sel(c"finishLaunching"));
+    }
+
+    /// `-[NSApplication activateIgnoringOtherApps:]`
+    ///
+    /// # Safety
+    /// Calls into the Objective-C runtime.
+    pub unsafe fn activateIgnoringOtherApps(&self, flag: bool) {
+        send1::<ObjBOOL, ()>(
+            self.as_raw(),
+            ns_sel(c"activateIgnoringOtherApps:"),
+            bool_arg(flag),
+        );
+    }
+
+    /// `-[NSApplication nextEventMatchingMask:untilDate:inMode:dequeue:]`
+    /// (autoreleased +0 → retained; nil when nothing pending).
+    ///
+    /// # Safety
+    /// Calls into the Objective-C runtime.
+    pub unsafe fn nextEventMatchingMask_untilDate_inMode_dequeue(
+        &self,
+        mask: NSUInteger,
+        until: Raw,
+        mode: Raw,
+        dequeue: bool,
+    ) -> Strong<NSEvent> {
+        let ev = send4::<NSUInteger, Raw, Raw, ObjBOOL, Raw>(
+            self.as_raw(),
+            ns_sel(c"nextEventMatchingMask:untilDate:inMode:dequeue:"),
+            mask,
+            until,
+            mode,
+            bool_arg(dequeue),
+        );
+        Strong::from_retain(ev)
+    }
+
+    /// `-[NSApplication sendEvent:]`
+    ///
+    /// # Safety
+    /// Calls into the Objective-C runtime.
+    pub unsafe fn sendEvent(&self, event: Ref<NSEvent>) {
+        send1::<Raw, ()>(self.as_raw(), ns_sel(c"sendEvent:"), event.as_raw());
+    }
+
+    /// `-[NSApplication terminate:]`
+    ///
+    /// # Safety
+    /// Calls into the Objective-C runtime.
+    pub unsafe fn terminate(&self, sender: Raw) {
+        send1::<Raw, ()>(self.as_raw(), ns_sel(c"terminate:"), sender);
     }
 }
+
+appkit_class!(
+    /// `NSWindow` — a titled, closable, resizable window.
+    NSWindow : "NSWindow";
+);
+
+impl NSWindow {
+    /// `-initWithContentRect:styleMask:backing:defer:` — consumes the
+    /// alloc's +1 and returns the initialized window.
+    ///
+    /// # Safety
+    /// Calls into the Objective-C runtime.
+    pub unsafe fn init_with_content_rect(
+        window: Strong<NSWindow>,
+        content_rect: NSRect,
+        style: NSUInteger,
+        backing: NSUInteger,
+        defer: bool,
+    ) -> Strong<NSWindow> {
+        let raw = window.into_raw();
+        let initialized = send4::<NSRect, NSUInteger, NSUInteger, ObjBOOL, Raw>(
+            raw,
+            ns_sel(c"initWithContentRect:styleMask:backing:defer:"),
+            content_rect,
+            style,
+            backing,
+            bool_arg(defer),
+        );
+        Strong::from_transfer(initialized)
+    }
+
+    /// `-[NSWindow setTitle:]`
+    ///
+    /// # Safety
+    /// Calls into the Objective-C runtime.
+    pub unsafe fn setTitle(&self, title: Ref<NSString>) {
+        send1::<Raw, ()>(self.as_raw(), ns_sel(c"setTitle:"), title.as_raw());
+    }
+
+    /// `-[NSWindow setReleasedWhenClosed:]` — programmatic windows default
+    /// to `YES`, which would let AppKit drop a reference it does not hold
+    /// once the window closes; turn it off so the owning `Strong` stays
+    /// the single owner.
+    ///
+    /// # Safety
+    /// Calls into the Objective-C runtime.
+    pub unsafe fn setReleasedWhenClosed(&self, flag: bool) {
+        send1::<ObjBOOL, ()>(
+            self.as_raw(),
+            ns_sel(c"setReleasedWhenClosed:"),
+            bool_arg(flag),
+        );
+    }
+
+    /// `-[NSWindow makeKeyAndOrderFront:]`
+    ///
+    /// # Safety
+    /// Calls into the Objective-C runtime.
+    pub unsafe fn makeKeyAndOrderFront(&self, sender: Raw) {
+        send1::<Raw, ()>(self.as_raw(), ns_sel(c"makeKeyAndOrderFront:"), sender);
+    }
+
+    /// `-[NSWindow contentView]`
+    ///
+    /// # Safety
+    /// Calls into the Objective-C runtime.
+    pub unsafe fn contentView(&self) -> Ref<NSView> {
+        Ref::from_raw(send::<Raw>(self.as_raw(), ns_sel(c"contentView")))
+    }
+
+    /// `-[NSWindow backingScaleFactor]`
+    ///
+    /// # Safety
+    /// Calls into the Objective-C runtime.
+    pub unsafe fn backingScaleFactor(&self) -> f64 {
+        send::<f64>(self.as_raw(), ns_sel(c"backingScaleFactor)"))
+    }
+
+    /// `-[NSWindow isVisible]` (BOOL-returning getter, arch-aware).
+    ///
+    /// # Safety
+    /// Calls into the Objective-C runtime.
+    pub unsafe fn isVisible(&self) -> bool {
+        send_bool(self.as_raw(), ns_sel(c"isVisible)"))
+    }
+
+    /// `-[NSWindow isMiniaturized]`
+    ///
+    /// # Safety
+    /// Calls into the Objective-C runtime.
+    pub unsafe fn isMiniaturized(&self) -> bool {
+        send_bool(self.as_raw(), ns_sel(c"isMiniaturized)"))
+    }
+}
+
+appkit_class!(
+    /// `NSView` — the window's content view (made layer-hosting for Metal).
+    NSView : "NSView";
+);
+
+impl NSView {
+    /// `-[NSView setLayer:]` (layer-hosting: assign the layer first).
+    ///
+    /// # Safety
+    /// Calls into the Objective-C runtime.
+    pub unsafe fn setLayer(&self, layer: Raw) {
+        send1::<Raw, ()>(self.as_raw(), ns_sel(c"setLayer:"), layer);
+    }
+
+    /// `-[NSView setWantsLayer:]` (then turn on layer backing).
+    ///
+    /// # Safety
+    /// Calls into the Objective-C runtime.
+    pub unsafe fn setWantsLayer(&self, flag: bool) {
+        send1::<ObjBOOL, ()>(self.as_raw(), ns_sel(c"setWantsLayer:"), bool_arg(flag));
+    }
+
+    /// `-[NSView bounds]` (32-byte struct — returned in registers on arm64).
+    ///
+    /// # Safety
+    /// Calls into the Objective-C runtime.
+    pub unsafe fn bounds(&self) -> NSRect {
+        send::<NSRect>(self.as_raw(), ns_sel(c"bounds)"))
+    }
+}
+
+appkit_class!(
+    /// `NSEvent` — event objects pulled off the application queue.
+    NSEvent : "NSEvent";
+);
+
+impl NSEvent {
+    /// `-[NSEvent type]`
+    ///
+    /// # Safety
+    /// Calls into the Objective-C runtime.
+    pub unsafe fn eventType(&self) -> NSUInteger {
+        send::<NSUInteger>(self.as_raw(), ns_sel(c"type)"))
+    }
+
+    /// `-[NSEvent keyCode]`
+    ///
+    /// # Safety
+    /// Calls into the Objective-C runtime.
+    pub unsafe fn keyCode(&self) -> u16 {
+        send::<u16>(self.as_raw(), ns_sel(c"keyCode)"))
+    }
+}
+
+appkit_class!(
+    /// `NSDate` — used only to pace the manual event loop.
+    NSDate : "NSDate";
+);
+
+impl NSDate {
+    /// `+[NSDate distantPast]` (autoreleased +0 → retained).
+    ///
+    /// # Safety
+    /// Calls into the Objective-C runtime.
+    pub unsafe fn distantPast() -> Strong<NSDate> {
+        Strong::from_retain(send::<Raw>(
+            NSDate::class_ptr().ptr(),
+            ns_sel(c"distantPast"),
+        ))
+    }
+
+    /// `+[NSDate dateWithTimeIntervalSinceNow:]` (autoreleased +0 → retained).
+    ///
+    /// # Safety
+    /// Calls into the Objective-C runtime.
+    pub unsafe fn dateWithTimeIntervalSinceNow(seconds: f64) -> Strong<NSDate> {
+        Strong::from_retain(send1::<f64, Raw>(
+            NSDate::class_ptr().ptr(),
+            ns_sel(c"dateWithTimeIntervalSinceNow:"),
+            seconds,
+        ))
+    }
+}
+
+/// `-contentsScale` on a `CALayer` (`CAMetalLayer` inherits it) — keep the
+/// layer's backing resolution in sync with the display scale.
+///
+/// # Safety
+/// Calls into the Objective-C runtime.
+unsafe fn set_layer_contents_scale(layer: Raw, scale: f64) {
+    send1::<f64, ()>(layer, ns_sel(c"setContentsScale:"), scale);
+}
+
+/// NSEvent type constants (subset).
+const EVENT_KEY_DOWN: u64 = 10;
+
+// ---------------------------------------------------------------------------
+// Types
+// ---------------------------------------------------------------------------
 
 /// Per-frame context handed to the render closure.
 pub struct Frame {
@@ -263,7 +458,7 @@ pub struct Frame {
     pub queue: Ref<MTLCommandQueue>,
     /// The current drawable to render into. Get its texture via
     /// `drawable.texture()`.
-    pub drawable: Ref<Obj>,
+    pub drawable: Ref<CAMetalDrawable>,
     /// Drawable width in pixels (already multiplied by backing scale).
     pub width: u32,
     /// Drawable height in pixels.
@@ -279,8 +474,8 @@ pub struct App {
     device: Strong<MTLDevice>,
     queue: Strong<MTLCommandQueue>,
     layer: Strong<CAMetalLayer>,
-    window: Strong<Obj>,
-    ns_app: Strong<Obj>,
+    window: Strong<NSWindow>,
+    ns_app: Strong<NSApplication>,
     started: Instant,
     last_frame: Instant,
     running: bool,
@@ -294,9 +489,11 @@ impl App {
     /// Panics if no Metal device is available or AppKit fails to initialize
     /// (i.e. not running on macOS).
     pub fn new(title: &str, width: f64, height: f64) -> App {
-        // Force-load the frameworks we link against. On macOS this is a no-op
-        // because the frameworks are already loaded by the dynamic linker,
-        // but the calls document the dependency.
+        // Load AppKit (and let metal-cpp-rs anchor QuartzCore + Metal) before
+        // any Objective-C class lookup.
+        appkit_force_link();
+        metal_cpp_rs::quartz_core::quartz_core_force_link();
+
         unsafe {
             let device = MTLCreateSystemDefaultDevice();
             if device.is_nil() {
@@ -308,8 +505,12 @@ impl App {
             }
 
             // NSApplication
-            let ns_app = NSApplication::shared();
-            ns_app.set_activation_policy(ACTIVATION_POLICY_REGULAR);
+            let ns_app = NSApplication::sharedApplication();
+            ns_app.setActivationPolicy(ACTIVATION_POLICY_REGULAR);
+            // The event loop below is pumped by hand, so the start-up half of
+            // AppKit has to be driven explicitly: until `finishLaunching` has
+            // run, the window never becomes key and no keyboard input arrives.
+            ns_app.finishLaunching();
 
             // CAMetalLayer
             let layer = CAMetalLayer::layer();
@@ -319,32 +520,40 @@ impl App {
             layer.setMaximumDrawableCount(3);
 
             // NSWindow
-            let win_alloc = ns_window_alloc();
+            let win_alloc = NSWindow::alloc();
             let rect = NSRect {
-                origin: NSPoint::new(0.0, 0.0),
+                origin: NSPoint { x: 0.0, y: 0.0 },
                 size: CGSize::Make(width, height),
             };
-            let window = ns_window_init(
-                win_alloc.as_ref(),
+            let window = NSWindow::init_with_content_rect(
+                win_alloc,
                 rect,
                 WINDOW_STYLE_DEFAULT,
                 WINDOW_BACKING_BUFFERED,
                 false,
             );
-            let title_ns = NSString::from_str(title);
-            ns_window_set_title(window.as_ref(), title_ns.as_ref());
-            let content = ns_window_content_view(window.as_ref());
-            ns_view_set_wants_layer(content.as_ref(), true);
-            ns_view_set_layer(content.as_ref(), layer.as_ref().as_raw());
-            let bounds = ns_view_bounds(content.as_ref());
-            let scale = ns_window_backing_scale_factor(window.as_ref()).max(1.0);
+            // The `Strong` owns the single +1 of alloc/init; a programmatically
+            // created window defaults to `releasedWhenClosed = YES`, which
+            // would make AppKit release a reference it does not own.
+            window.setReleasedWhenClosed(false);
+            window.setTitle(NSString::from_str(title).as_ref());
+
+            // Layer-hosting view: assign the layer first, then turn on layer
+            // backing (the order AppKit documents).
+            let content = window.contentView();
+            content.setLayer(layer.as_ref().as_raw());
+            content.setWantsLayer(true);
+
+            let bounds = content.bounds();
+            let scale = window.backingScaleFactor().max(1.0);
+            set_layer_contents_scale(layer.as_ref().as_raw(), scale);
             layer.setDrawableSize(CGSize::Make(
                 bounds.size.width * scale,
                 bounds.size.height * scale,
             ));
 
-            ns_app.activate_ignoring_other_apps(true);
-            ns_window_make_key_and_order_front(window.as_ref());
+            ns_app.activateIgnoringOtherApps(true);
+            window.makeKeyAndOrderFront(std::ptr::null_mut());
 
             App {
                 device,
@@ -371,26 +580,42 @@ impl App {
             autoreleasepool(|| unsafe {
                 self.pump_events();
                 if !self.running {
-                    ns_app_terminate(self.ns_app.as_ref());
                     return;
                 }
                 self.sync_size();
-                let frame = self.make_frame();
-                if !frame.drawable.is_nil() {
-                    f(&frame);
+                // The owning drawable reference must outlive the frame
+                // callback: `nextDrawable` hands back a +1 (`Strong`), and
+                // releasing it before the render pass presents the drawable
+                // would tear the swapchain image out from under the GPU.
+                let drawable = self.layer.nextDrawable();
+                if drawable.is_nil() {
+                    return;
                 }
+                let now = Instant::now();
+                let dt = now.duration_since(self.last_frame).as_secs_f32().min(0.1);
+                self.last_frame = now;
+                let (w, h) = self.drawable_size();
+                let frame = Frame {
+                    device: self.device.as_ref(),
+                    queue: self.queue.as_ref(),
+                    drawable: drawable.as_ref(),
+                    width: w,
+                    height: h,
+                    time: self.started.elapsed().as_secs_f32(),
+                    dt,
+                };
+                f(&frame);
             });
         }
-        unsafe { ns_app_terminate(self.ns_app.as_ref()) };
+        unsafe { self.ns_app.terminate(std::ptr::null_mut()) };
     }
 
     unsafe fn pump_events(&mut self) {
         let mode_ns = NSString::from_str("kCFRunLoopDefaultMode");
         // Block briefly for the next event, then drain everything pending.
-        let mut until = ns_date_with_interval(1.0 / 120.0);
+        let mut until = NSDate::dateWithTimeIntervalSinceNow(1.0 / 120.0);
         loop {
-            let event = ns_app_next_event(
-                self.ns_app.as_ref(),
+            let event = self.ns_app.nextEventMatchingMask_untilDate_inMode_dequeue(
                 NSUInteger::MAX,
                 until.as_ref().as_raw(),
                 mode_ns.as_ref().as_raw(),
@@ -399,44 +624,27 @@ impl App {
             if event.is_nil() {
                 break;
             }
-            let etype = ns_event_type(event.as_ref());
-            if etype == EVENT_KEY_DOWN {
-                let code = ns_event_key_code(event.as_ref());
-                if code == KEY_ESC {
-                    self.running = false;
-                    break;
-                }
+            if event.eventType() == EVENT_KEY_DOWN && event.keyCode() == KEY_ESC {
+                self.running = false;
+                break;
             }
-            ns_app_send_event(self.ns_app.as_ref(), event.as_ref());
-            until = ns_date_distant_past();
+            self.ns_app.sendEvent(event.as_ref());
+            until = NSDate::distantPast();
+        }
+        if self.running {
+            // Stop when the window is closed (not when merely miniaturized).
+            self.running = self.window.isVisible() || self.window.isMiniaturized();
         }
     }
 
     unsafe fn sync_size(&mut self) {
-        let content = ns_window_content_view(self.window.as_ref());
-        let bounds = ns_view_bounds(content.as_ref());
-        let scale = ns_window_backing_scale_factor(self.window.as_ref()).max(1.0);
+        let content = self.window.contentView();
+        let bounds = content.bounds();
+        let scale = self.window.backingScaleFactor().max(1.0);
         self.layer.setDrawableSize(CGSize::Make(
             bounds.size.width * scale,
             bounds.size.height * scale,
         ));
-    }
-
-    unsafe fn make_frame(&mut self) -> Frame {
-        let now = Instant::now();
-        let dt = now.duration_since(self.last_frame).as_secs_f32().min(0.1);
-        self.last_frame = now;
-        let drawable = self.layer.nextDrawable();
-        let (w, h) = self.drawable_size();
-        Frame {
-            device: self.device.as_ref(),
-            queue: self.queue.as_ref(),
-            drawable: drawable,
-            width: w,
-            height: h,
-            time: self.started.elapsed().as_secs_f32(),
-            dt,
-        }
     }
 
     unsafe fn drawable_size(&self) -> (u32, u32) {
@@ -444,7 +652,3 @@ impl App {
         ((size.width as u32).max(1), (size.height as u32).max(1))
     }
 }
-
-// Re-export commonly used items so samples can `use shared::*;`.
-pub use metal_cpp_rs::metal::enums::*;
-pub use metal_cpp_rs::objc_abi::{Ref, Strong};

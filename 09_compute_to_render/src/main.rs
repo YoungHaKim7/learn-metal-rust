@@ -9,7 +9,7 @@
 //!
 //! Run with: `cargo run -p compute_to_render`
 
-use metal_cpp_rs::objc_abi::Ref;
+#![allow(unsafe_op_in_unsafe_fn)]
 use metal_cpp_rs::prelude::*;
 use shared::{
     App, Frame, MTLClearColor, MTLCompileOptions, MTLLoadAction, MTLPixelFormat, MTLPrimitiveType,
@@ -71,14 +71,14 @@ fn main() {
         device.newLibrary(
             NSString::from_str(COMPUTE_SHADER).as_ref(),
             MTLCompileOptions::new().as_ref(),
-            &mut Strong::<MTLError>::nil(),
+            &mut Strong::<NSError>::nil(),
         )
     };
     let render_lib = unsafe {
         device.newLibrary(
             NSString::from_str(RENDER_SHADER).as_ref(),
             MTLCompileOptions::new().as_ref(),
-            &mut Strong::<MTLError>::nil(),
+            &mut Strong::<NSError>::nil(),
         )
     };
     if compute_lib.is_nil() || render_lib.is_nil() {
@@ -88,15 +88,15 @@ fn main() {
     // Compute pipeline.
     let compute_fn = unsafe { compute_lib.newFunction(NSString::from_str("generate").as_ref()) };
     let compute_pso = unsafe {
-        device.newComputePipelineState(compute_fn.as_ref(), &mut Strong::<MTLError>::nil())
+        device.newComputePipelineState(compute_fn.as_ref(), &mut Strong::<NSError>::nil())
     };
     if compute_pso.is_nil() {
         panic!("compute pipeline failed");
     }
 
     // Render pipeline.
-    let render_desc = MTLRenderPipelineDescriptor::new();
-    unsafe {
+    let render_pso = unsafe {
+        let render_desc = MTLRenderPipelineDescriptor::new();
         render_desc.setVertexFunction(
             render_lib
                 .newFunction(NSString::from_str("vs").as_ref())
@@ -111,26 +111,26 @@ fn main() {
             .colorAttachments()
             .objectAtIndexedSubscript(0)
             .setPixelFormat(MTLPixelFormat::PixelFormatBGRA8Unorm);
-    }
-    let render_pso = unsafe {
-        device.newRenderPipelineState(render_desc.as_ref(), &mut Strong::<MTLError>::nil())
+        device.newRenderPipelineState(render_desc.as_ref(), &mut Strong::<NSError>::nil())
     };
     if render_pso.is_nil() {
         panic!("render pipeline failed");
     }
 
     // Shared texture: compute writes, render reads.
-    let tex_desc = MTLTextureDescriptor::texture2DDescriptor(
-        MTLPixelFormat::PixelFormatRGBA32Float,
-        TEX_W,
-        TEX_H,
-        false,
-    );
-    tex_desc.setUsage(
-        MTLTextureUsage::TextureUsageShaderRead | MTLTextureUsage::TextureUsageShaderWrite,
-    );
-    tex_desc.setStorageMode(MTLStorageMode::StorageModePrivate); // GPU-only for speed
-    let texture = unsafe { device.newTexture(tex_desc.as_ref()) };
+    let texture = unsafe {
+        let tex_desc = MTLTextureDescriptor::texture2DDescriptor(
+            MTLPixelFormat::PixelFormatRGBA32Float,
+            TEX_W,
+            TEX_H,
+            false,
+        );
+        tex_desc.setUsage(
+            MTLTextureUsage::TextureUsageShaderRead | MTLTextureUsage::TextureUsageShaderWrite,
+        );
+        tex_desc.setStorageMode(MTLStorageMode::StorageModePrivate); // GPU-only for speed
+        device.newTexture(tex_desc.as_ref())
+    };
 
     // Uniform buffer for the time value.
     let time_buf = unsafe { device.newBuffer(4, MTLResourceOptions::ResourceStorageModeShared) };
@@ -160,8 +160,7 @@ fn main() {
         comp_enc.endEncoding();
 
         // --- Render pass: draw the texture to the screen ---
-        let drawable_tex: Ref<MTLTexture> =
-            msg_send!(frame.drawable, Sel::get("texture\0").as_ptr().unwrap());
+        let drawable_tex = frame.drawable.texture();
         let rp = MTLRenderPassDescriptor::renderPassDescriptor();
         let ca = rp.colorAttachments().objectAtIndexedSubscript(0);
         ca.as_attachment().setTexture(drawable_tex);
@@ -179,11 +178,7 @@ fn main() {
         rend_enc.endEncoding();
 
         // Present + commit.
-        let _: () = msg_send!(
-            cb,
-            Sel::get("presentDrawable:\0").as_ptr().unwrap(),
-            frame.drawable
-        );
+        cb.presentDrawable(frame.drawable.as_raw());
         cb.commit();
     });
 }

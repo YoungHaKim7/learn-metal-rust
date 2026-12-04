@@ -14,7 +14,7 @@
 //!
 //! Run with: `cargo run -p primitive`
 
-use metal_cpp_rs::objc_abi::Ref;
+#![allow(unsafe_op_in_unsafe_fn)]
 use metal_cpp_rs::prelude::*;
 use shared::{
     App, Frame, MTLClearColor, MTLCompileOptions, MTLLoadAction, MTLPixelFormat, MTLPrimitiveType,
@@ -117,7 +117,7 @@ unsafe fn build_pipeline(
     fragment_fn_name: &str,
 ) -> Strong<MTLRenderPipelineState> {
     let src = NSString::from_str(source);
-    let mut error = Strong::<MTLError>::nil();
+    let mut error = Strong::<NSError>::nil();
     let options = MTLCompileOptions::new();
     let library = device.newLibrary(src.as_ref(), options.as_ref(), &mut error);
     if library.is_nil() {
@@ -142,7 +142,7 @@ unsafe fn build_pipeline(
         .objectAtIndexedSubscript(0)
         .setPixelFormat(MTLPixelFormat::PixelFormatBGRA8Unorm);
 
-    let mut error2 = Strong::<MTLError>::nil();
+    let mut error2 = Strong::<NSError>::nil();
     let pipeline = device.newRenderPipelineState(desc.as_ref(), &mut error2);
     if pipeline.is_nil() {
         let msg = if error2.is_nil() {
@@ -162,8 +162,7 @@ unsafe fn render_frame(
     vertex_buffer: Ref<MTLBuffer>,
 ) {
     // Get the drawable's texture.
-    let texture_sel = metal_cpp_rs::objc_abi::Sel::get("texture\0".as_ptr()).unwrap();
-    let texture: Ref<MTLTexture> = msg_send!(frame.drawable, texture_sel);
+    let texture = frame.drawable.texture();
 
     // Render pass: clear to dark blue.
     let render_pass = MTLRenderPassDescriptor::renderPassDescriptor();
@@ -186,7 +185,6 @@ unsafe fn render_frame(
     encoder.endEncoding();
 
     // Present + commit.
-    let present_sel = metal_cpp_rs::objc_abi::Sel::get("presentDrawable:\0".as_ptr()).unwrap();
-    let _: () = msg_send!(command_buffer, present_sel, frame.drawable);
+    command_buffer.presentDrawable(frame.drawable.as_raw());
     command_buffer.commit();
 }
