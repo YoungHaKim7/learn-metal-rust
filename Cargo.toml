@@ -44,7 +44,7 @@ rust-version = "1.100.1"
 # metal-cpp-rs is hosted on GitHub, not crates.io. We pin to the main branch.
 # For reproducibility you can change this to a tag or commit SHA:
 #   metal-cpp-rs = { git = "https://github.com/YoungHaKim7/metal-cpp-rs", tag = "v0.1.0" }
-metal-cpp-rs = { git = "https://github.com/YoungHaKim7/metal-cpp-rs.git", rev = "8e0cf87" }
+metal-cpp-rs = "0.1.1"
 
 # The `shared/` crate holds the window + CAMetalLayer + event loop boilerplate
 # that every sample reuses. It's a library crate (no main).

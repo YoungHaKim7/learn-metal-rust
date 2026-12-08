@@ -61,7 +61,8 @@ dependencies = [
 [[package]]
 name = "metal-cpp-rs"
 version = "0.1.1"
-source = "git+https://github.com/YoungHaKim7/metal-cpp-rs.git?rev=8e0cf87#8e0cf874360adf683941b3e12c6f40859263eb32"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fa61d9f6c23a29e786df4a890869ad6574d30905a057d6107c516ef867a6e7e5"
 
 [[package]]
 name = "metal_todo_app"
